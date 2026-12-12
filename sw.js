@@ -1,8 +1,8 @@
 // Sube este número en cada actualización para que los celulares reciban el cambio.
-const VERSION = 'mimoto-v3';
+const VERSION = 'mimoto-v4';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.json',
-  'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
+  'iconos/moto-180.png', 'iconos/moto-192.png', 'iconos/moto-512.png', 'iconos/moto-maskable-512.png',
   'fonts/Geist-Variable.woff2', 'fonts/GeistMono-Variable.woff2',
   'js/util.js', 'js/store.js', 'js/calc.js', 'js/ui.js', 'js/inicio.js', 'js/mant.js',
   'js/gas.js', 'js/costos.js', 'js/docs.js', 'js/registrar.js', 'js/ajustes.js',

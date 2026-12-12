@@ -38,7 +38,7 @@
     const total = steps.length;
     return `<div class="onb-in">
       <div class="onb-top">
-        ${idx > 0 ? `<button class="ib" data-o="back" aria-label="Paso anterior">${U.icon('back')}</button>` : '<img class="logo" src="icon-192.png" alt="">'}
+        ${idx > 0 ? `<button class="ib" data-o="back" aria-label="Paso anterior">${U.icon('back')}</button>` : '<img class="logo" src="iconos/moto-192.png" alt="">'}
         <div class="dots" aria-label="Paso ${idx + 1} de ${total}">${steps.map((_, i) => `<i class="${i <= idx ? 'on' : ''}"></i>`).join('')}</div>
         ${steps[idx] !== 'bike' ? '<button class="lk" data-o="skip">Omitir</button>' : '<span class="sp"></span>'}
       </div>

@@ -43,7 +43,7 @@
     // encabezado: logo o volver
     const lead = $('#lead');
     if (isTab) {
-      lead.innerHTML = `<img class="logo" src="${s.bike.photo || 'icon-192.png'}" alt="">`;
+      lead.innerHTML = `<img class="logo" src="${s.bike.photo || 'iconos/moto-192.png'}" alt="">`;
       lead.setAttribute('aria-label', 'Ir a Inicio');
       lead.dataset.mode = 'logo';
     } else {
