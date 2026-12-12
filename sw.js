@@ -1,5 +1,5 @@
 // Sube este número en cada actualización para que los celulares reciban el cambio.
-const VERSION = 'mimoto-v1';
+const VERSION = 'mimoto-v2';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.json',
   'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
