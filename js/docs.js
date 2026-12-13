@@ -185,6 +185,7 @@
       const tot = s.funds.reduce((a, f) => a + C.balance(f), 0);
       let h = ui.title('Fondos de ahorro', s.funds.length ? `Tienes <b class="num" style="color:var(--ink)">${U.money(tot)}</b> ahorrados para la moto` : '');
       if (!s.funds.length) return h + ui.empty('piggy', 'Sin fondos', 'Un fondo es plata que apartas cada mes para algo: el mantenimiento, el SOAT, el seguro…', 'Crear fondo', 'fund-new');
+      h += planCard(s);
       s.funds.forEach((f, i) => {
         const x = C.fund(s, f);
         const color = f.color || FUND_COLORS[i % FUND_COLORS.length];
@@ -247,6 +248,112 @@
   MM.actions['fund-usesug'] = el => { const f = fundById(el.dataset.id); const x = C.fund(MM.state, f); MM.commit(() => { f.monthly = x.suggested; }); ui.toast(`Aporte ajustado a ${U.money(x.suggested)} al mes.`); };
   MM.actions['fund-new'] = () => fundSheet(null);
   MM.actions['fund-edit'] = el => fundSheet(fundById(el.dataset.id));
+
+  // ---------- repartir un ahorro y cuadrar los aportes mensuales ----------
+  const withGoal = s => s.funds.filter(f => f.goal && f.to && U.ym(U.today()) <= f.to);
+
+  function planCard(s) {
+    const fs = withGoal(s);
+    if (!fs.length) return '';
+    const xs = fs.map(f => C.fund(s, f));
+    const cur = fs.reduce((a, f) => a + (f.monthly || 0), 0);
+    const sug = xs.reduce((a, x) => a + (x.missing > 0 ? x.suggested || 0 : 0), 0);
+    const missing = xs.reduce((a, x) => a + (x.missing || 0), 0);
+    const off = xs.some((x, i) => x.missing > 0 && x.suggested != null && Math.abs(x.suggested - (fs[i].monthly || 0)) >= 100);
+    const last = fs.map(f => f.to).sort().pop();
+    return `<section class="card plancard">
+      <div class="k">Para completar las metas a ${U.fym(last)}</div>
+      <div class="bigrow"><span class="big num">${U.money(missing)}</span><span class="muted">por ahorrar</span></div>
+      <div class="kv num"><div><span>Aportas al mes</span><b>${U.money(cur)}</b></div><div><span>Necesitas al mes</span><b class="${sug > cur ? 'st-amber' : ''}">${U.money(sug)}</b></div><div><span>Fondos</span><b>${fs.length}</b></div></div>
+      ${off ? `<div class="note blue">${U.icon('alert')}<span>Tus aportes mensuales no coinciden con lo que falta. Puedes ajustarlos todos de una vez.</span></div>` : ''}
+      <div class="dacts two-b"><button class="btn sm acc press" data-act="fund-split">${U.icon('plus')}Repartir ahorro</button><button class="btn sm ghost press" data-act="fund-fitall" ${off ? '' : 'disabled'}>Ajustar aportes</button></div>
+    </section><div class="gap"></div>`;
+  }
+
+  // reparte un total según lo que le falta a cada fondo (redondeado a $1.000)
+  function share(total, fs, s) {
+    const miss = fs.map(f => Math.max(0, C.fund(s, f).missing || 0));
+    const sum = miss.reduce((a, b) => a + b, 0);
+    if (!sum || !total) return fs.map(() => 0);
+    const t = Math.min(total, sum);
+    const out = miss.map(m => Math.min(m, Math.floor((t * m / sum) / 1000) * 1000));
+    let rest = t - out.reduce((a, b) => a + b, 0);
+    const order = miss.map((m, i) => i).sort((a, b) => miss[b] - out[b] - (miss[a] - out[a]));
+    for (const i of order) { if (rest <= 0) break; const add = Math.min(rest, miss[i] - out[i]); out[i] += add; rest -= add; }
+    return out;
+  }
+
+  MM.actions['fund-split'] = () => {
+    const s = MM.state, fs = withGoal(s);
+    if (!fs.length) return ui.toast('Primero ponle meta y mes final a tus fondos (Editar fondo).');
+    ui.sheet({
+      title: 'Repartir ahorro',
+      body: `<form class="form" novalidate>
+        <p class="lead">Escribe lo que te sobró para la moto. Lo reparto según lo que le falta a cada fondo; puedes cambiar cada valor.</p>
+        ${ui.moneyField({ name: 'total', label: 'Total para repartir', req: true })}
+        <div class="split">${fs.map(f => { const x = C.fund(s, f); return `<div class="srow"><span><span class="t">${U.esc(f.name)}</span><br><small class="muted num">Falta ${U.money(x.missing)}</small></span>${ui.moneyField({ name: 'a-' + f.id, label: 'Aporte a ' + f.name })}</div>`; }).join('')}</div>
+        <p class="k num" data-x="sum"></p>
+        ${ui.dateField({ name: 'date', label: 'Fecha', value: U.today(), req: true })}
+        ${ui.toggle('fit', 'Ajustar los aportes mensuales', true, 'Recalcula cuánto aportar cada mes para llegar a cada meta.')}
+        <div class="acts"><span></span><button class="btn acc press" type="submit">Guardar</button></div></form>`,
+      onMount: h => {
+        const f = h.body.querySelector('form');
+        const touched = new Set();
+        const sumEl = h.body.querySelector('[data-x=sum]');
+        const upd = () => {
+          const t = ui.val(f, 'total') || 0;
+          const parts = fs.map(z => ui.val(f, 'a-' + z.id) || 0);
+          const sum = parts.reduce((a, b) => a + b, 0);
+          sumEl.innerHTML = t ? `Repartido <b style="color:var(--ink)">${U.money(sum)}</b> de ${U.money(t)}${sum !== t ? ` · ${sum > t ? 'te pasas por' : 'quedan'} <b class="${sum > t ? 'st-red' : 'st-amber'}">${U.money(Math.abs(t - sum))}</b>` : ' ✓'}` : '';
+        };
+        f.total.addEventListener('input', () => {
+          const t = ui.val(f, 'total') || 0;
+          const free = fs.filter(z => !touched.has(z.id));
+          const fixed = fs.filter(z => touched.has(z.id)).reduce((a, z) => a + (ui.val(f, 'a-' + z.id) || 0), 0);
+          share(Math.max(0, t - fixed), free, s).forEach((v, i) => { f['a-' + free[i].id].value = v ? '$' + U.group(v) : ''; });
+          upd();
+        });
+        fs.forEach(z => f['a-' + z.id].addEventListener('input', () => { touched.add(z.id); upd(); }));
+        f.onsubmit = e => {
+          e.preventDefault();
+          const t = ui.val(f, 'total');
+          const parts = fs.map(z => ui.val(f, 'a-' + z.id) || 0);
+          const sum = parts.reduce((a, b) => a + b, 0);
+          if (!t && !sum) { ui.err(f, 'total', 'Escribe cuánto te sobró para la moto.'); return ui.focusFirstErr(f); }
+          if (t && sum > t) { ui.err(f, 'total', `Repartiste ${U.money(sum)}, más que el total. Baja algún aporte o sube el total.`); return ui.focusFirstErr(f); }
+          if (!ui.val(f, 'date')) { ui.err(f, 'date', 'Elige la fecha.'); return; }
+          const snap = JSON.stringify(MM.state);
+          MM.commit(st => {
+            fs.forEach((z, i) => { if (parts[i] > 0) z.moves.push({ id: U.id(), date: ui.val(f, 'date'), amount: parts[i], type: 'in', note: 'Ahorro repartido' }); });
+            if (f.fit.checked) fitAll(st);
+          });
+          h.close();
+          const tot = withGoal(MM.state).reduce((a, z) => a + (z.monthly || 0), 0);
+          ui.toast(`Se repartieron ${U.money(sum)}.` + (f.fit.checked ? ` Aporte mensual: ${U.money(tot)}.` : ''), { undo: () => { MM.state = JSON.parse(snap); MM.save(); MM.render(); } });
+        };
+      }
+    });
+  };
+
+  function fitAll(st) {
+    withGoal(st).forEach(z => {
+      const x = C.fund(st, z);
+      if (x.suggested == null) return;
+      const old = z.monthly || 0, nv = x.missing > 0 ? x.suggested : 0;
+      z.monthly = nv;
+      // reparte el nuevo aporte entre las partes (ej. aceite y otros) en la misma proporción
+      if (z.parts && z.parts.length && old > 0) {
+        let used = 0;
+        z.parts.forEach((p, i) => { p.monthly = i === z.parts.length - 1 ? nv - used : Math.round(p.monthly * nv / old / 50) * 50; used += p.monthly; });
+      }
+    });
+  }
+  MM.actions['fund-fitall'] = () => {
+    const snap = JSON.stringify(MM.state);
+    MM.commit(st => fitAll(st));
+    const tot = withGoal(MM.state).reduce((a, z) => a + (z.monthly || 0), 0);
+    ui.toast(`Aportes ajustados: ${U.money(tot)} al mes en total.`, { undo: () => { MM.state = JSON.parse(snap); MM.save(); MM.render(); } });
+  };
 
   function fundSheet(f) {
     const s = MM.state, isNew = !f;

@@ -381,3 +381,10 @@ html.onb-on .toast{bottom:calc(96px + var(--sab))}
 .btn.icon{padding:0;width:44px}
 .fcard .dacts{grid-template-columns:1fr 1fr 44px}
 [tabindex="-1"]:focus-visible{outline:none}
+.plancard{background:radial-gradient(80% 70% at 100% 0%,rgb(62 207 142/.14) 0%,transparent 60%),var(--card)}
+.plancard .kv{margin-top:12px}
+.dacts.two-b{grid-template-columns:1fr 1fr}
+.split{display:grid;gap:10px}
+.srow{display:grid;grid-template-columns:1fr 150px;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px 8px 12px}
+.srow .t{font-weight:500}
+.srow .fld .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
