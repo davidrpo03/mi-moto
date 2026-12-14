@@ -355,6 +355,22 @@
     ui.toast(`Aportes ajustados: ${U.money(tot)} al mes en total.`, { undo: () => { MM.state = JSON.parse(snap); MM.save(); MM.render(); } });
   };
 
+  // Deja el fondo con el saldo indicado: si baja, quita los aportes más recientes;
+  // si sube, agrega un aporte "Ajuste de saldo". Nunca borra el fondo.
+  function setBalance(f, target) {
+    let diff = C.balance(f) - target;
+    if (diff === 0) return;
+    if (diff < 0) { f.moves.push({ id: U.id(), date: U.today(), amount: -diff, type: 'in', note: 'Ajuste de saldo' }); return; }
+    const ins = f.moves.filter(m => m.type !== 'out').sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    for (const m of ins) {
+      if (diff <= 0) break;
+      const cut = Math.min(m.amount, diff);
+      m.amount -= cut; diff -= cut;
+    }
+    f.moves = f.moves.filter(m => m.type === 'out' || m.amount > 0);
+  }
+  MM.setFundBalance = setBalance;
+
   function fundSheet(f) {
     const s = MM.state, isNew = !f;
     f = f || { id: U.id(), key: 'f-' + U.id(), name: '', monthly: null, from: U.thisYm(), to: null, goal: null, moves: [], color: FUND_COLORS[s.funds.length % FUND_COLORS.length] };
@@ -365,6 +381,7 @@
         ${ui.moneyField({ name: 'monthly', label: 'Aporte mensual', value: f.monthly, req: true })}
         <div class="two">${ui.field({ name: 'from', label: 'Desde', type: 'month', value: f.from || '', req: true })}${ui.field({ name: 'to', label: 'Hasta', type: 'month', value: f.to || '' })}</div>
         ${ui.moneyField({ name: 'goal', label: 'Meta', value: f.goal, hint: 'Si tiene meta y fecha final, te sugiero el aporte para llegar.' })}
+        ${!isNew ? ui.moneyField({ name: 'bal', label: 'Ahorrado hoy', value: Math.max(0, C.balance(f)), req: true, hint: 'Cámbialo para corregir lo que hay en el fondo (por ejemplo $0 para reiniciarlo). El fondo no se borra.' }) : ''}
         <div class="acts">${!isNew ? `<button type="button" class="btn ghost danger-t" data-x="del">${U.icon('trash')}Eliminar</button>` : '<span></span>'}<button class="btn acc press" type="submit">Guardar</button></div></form>`,
       onMount: h => {
         const fm = h.body.querySelector('form');
@@ -377,11 +394,23 @@
           if (!v('from')) { ui.err(fm, 'from', 'Elige el mes en que empiezas a ahorrar.'); bad = true; }
           if (v('to') && v('from') && v('to') < v('from')) { ui.err(fm, 'to', 'El mes final debe ser después del inicial.'); bad = true; }
           if (bad) return ui.focusFirstErr(fm);
-          MM.commit(st => { f.name = v('name'); f.monthly = v('monthly'); f.from = v('from'); f.to = v('to') || null; f.goal = v('goal'); if (isNew) st.funds.push(f); });
-          h.close(); ui.toast('Fondo guardado.');
+          if (!isNew && v('bal') == null) { ui.err(fm, 'bal', 'Escribe cuánto hay ahorrado (puede ser $0).'); return ui.focusFirstErr(fm); }
+          const snap = JSON.stringify(MM.state);
+          const before = C.balance(f);
+          MM.commit(st => {
+            f.name = v('name'); f.monthly = v('monthly'); f.from = v('from'); f.to = v('to') || null; f.goal = v('goal');
+            if (isNew) st.funds.push(f);
+            else setBalance(f, v('bal'));
+          });
+          h.close();
+          const after = C.balance(f);
+          ui.toast(after !== before ? `Fondo guardado. Ahorrado: ${U.money(after)}.` : 'Fondo guardado.', after !== before ? { undo: () => { MM.state = JSON.parse(snap); MM.save(); MM.render(); } } : {});
         };
         const del = h.body.querySelector('[data-x=del]');
-        if (del) del.onclick = () => { h.close(); ui.destroy(`Se eliminó el fondo “${f.name}”.`, st => { st.funds = st.funds.filter(z => z.id !== f.id); st.docs.forEach(d => { if (d.fund === f.id || d.fund === f.key) d.fund = null; }); }); };
+        if (del) del.onclick = async () => {
+          const ok = await ui.confirm({ title: `¿Eliminar el fondo “${f.name}”?`, text: 'Se borra el fondo completo, con su meta y todos sus movimientos. Si solo quieres poner en cero lo ahorrado, cancela y cambia <b>Ahorrado hoy</b> a $0.', ok: 'Eliminar fondo', danger: true });
+          if (!ok) return;
+          h.close(); ui.destroy(`Se eliminó el fondo “${f.name}”.`, st => { st.funds = st.funds.filter(z => z.id !== f.id); st.docs.forEach(d => { if (d.fund === f.id || d.fund === f.key) d.fund = null; }); }); };
       }
     });
   }
