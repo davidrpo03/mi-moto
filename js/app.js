@@ -5,6 +5,7 @@
   const $ = ui.$;
 
   MM.state = MM.load();
+  MM.autoFit(MM.state); // cuadra los aportes de los fondos con meta (ej. al cambiar de mes)
   MM.save(); // guarda el esquema migrado (si hubo migración) sin perder nada
 
   $('#fab').addEventListener('click', () => MM.openRegistrar());

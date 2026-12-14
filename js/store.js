@@ -112,6 +112,7 @@
 
   MM.commit = function (fn) {
     fn && fn(MM.state);
+    MM.autoFit && MM.autoFit(MM.state); // aportes automáticos de los fondos con meta
     MM.save();
     MM.render && MM.render();
   };

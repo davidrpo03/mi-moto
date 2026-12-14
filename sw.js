@@ -1,5 +1,5 @@
 // Sube este número en cada actualización para que los celulares reciban el cambio.
-const VERSION = 'mimoto-v7';
+const VERSION = 'mimoto-v8';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.json',
   'iconos/moto-180.png', 'iconos/moto-192.png', 'iconos/moto-512.png', 'iconos/moto-maskable-512.png',

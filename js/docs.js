@@ -294,7 +294,6 @@
         <div class="split">${fs.map(f => { const x = C.fund(s, f); return `<div class="srow"><span><span class="t">${U.esc(f.name)}</span><br><small class="muted num">Falta ${U.money(x.missing)}</small></span>${ui.moneyField({ name: 'a-' + f.id, label: 'Aporte a ' + f.name })}</div>`; }).join('')}</div>
         <p class="k num" data-x="sum"></p>
         ${ui.dateField({ name: 'date', label: 'Fecha', value: U.today(), req: true })}
-        ${ui.toggle('fit', 'Ajustar los aportes mensuales', true, 'Recalcula cuánto aportar cada mes para llegar a cada meta.')}
         <div class="acts"><span></span><button class="btn acc press" type="submit">Guardar</button></div></form>`,
       onMount: h => {
         const f = h.body.querySelector('form');
@@ -325,11 +324,10 @@
           const snap = JSON.stringify(MM.state);
           MM.commit(st => {
             fs.forEach((z, i) => { if (parts[i] > 0) z.moves.push({ id: U.id(), date: ui.val(f, 'date'), amount: parts[i], type: 'in', note: 'Ahorro repartido' }); });
-            if (f.fit.checked) fitAll(st);
           });
           h.close();
           const tot = withGoal(MM.state).reduce((a, z) => a + (z.monthly || 0), 0);
-          ui.toast(`Se repartieron ${U.money(sum)}.` + (f.fit.checked ? ` Aporte mensual: ${U.money(tot)}.` : ''), { undo: () => { MM.state = JSON.parse(snap); MM.save(); MM.render(); } });
+          ui.toast(`Se repartieron ${U.money(sum)}. Aporte mensual: ${U.money(tot)}.`, { undo: () => { MM.state = JSON.parse(snap); MM.save(); MM.render(); } });
         };
       }
     });
@@ -350,6 +348,8 @@
   }
   MM.fitFund = fitOne;
   function fitAll(st) { withGoal(st).forEach(z => fitOne(st, z)); }
+  // Automático: todo fondo con meta y mes final, salvo que se haya fijado el aporte a mano.
+  MM.autoFit = st => { withGoal(st).filter(z => z.auto !== false).forEach(z => fitOne(st, z)); };
   MM.actions['fund-fitall'] = () => {
     const snap = JSON.stringify(MM.state);
     MM.commit(st => fitAll(st));
@@ -380,6 +380,7 @@
       title: isNew ? 'Nuevo fondo' : f.name,
       body: `<form class="form" novalidate>
         ${ui.field({ name: 'name', label: 'Nombre', value: f.name, req: true, placeholder: 'Ej.: Mantenimiento' })}
+        ${ui.toggle('auto', 'Aporte automático', f.auto !== false, 'Con meta y mes final, se calcula solo para llegar a la meta. Apágalo para fijar tu propio aporte.')}
         ${ui.moneyField({ name: 'monthly', label: 'Aporte mensual', value: f.monthly, req: true })}
         <div class="two">${ui.field({ name: 'from', label: 'Desde', type: 'month', value: f.from || '', req: true })}${ui.field({ name: 'to', label: 'Hasta', type: 'month', value: f.to || '' })}</div>
         ${ui.moneyField({ name: 'goal', label: 'Meta', value: f.goal, hint: 'Si tiene meta y fecha final, te sugiero el aporte para llegar.' })}
@@ -387,12 +388,20 @@
         <div class="acts">${!isNew ? `<button type="button" class="btn ghost danger-t" data-x="del">${U.icon('trash')}Eliminar</button>` : '<span></span>'}<button class="btn acc press" type="submit">Guardar</button></div></form>`,
       onMount: h => {
         const fm = h.body.querySelector('form');
+        const syncAuto = () => {
+          const on = fm.auto.checked && !!(ui.val(fm, 'goal') && ui.val(fm, 'to'));
+          fm.monthly.readOnly = on;
+          fm.monthly.closest('.fld').classList.toggle('ro', on);
+          const hint = fm.monthly.closest('.fld').querySelector('.hint') || fm.monthly.closest('.fld').insertBefore(document.createElement('small'), fm.monthly.closest('.fld').querySelector('.err'));
+          hint.className = 'hint'; hint.textContent = on ? 'Se calcula solo al guardar.' : fm.auto.checked ? 'Pon meta y mes final para que se calcule solo.' : '';
+        };
+        fm.auto.onchange = syncAuto; fm.goal.addEventListener('input', syncAuto); fm.to.addEventListener('change', syncAuto); syncAuto();
         fm.onsubmit = e => {
           e.preventDefault();
           const v = n => ui.val(fm, n);
           let bad = false;
           if (!v('name')) { ui.err(fm, 'name', 'Escribe un nombre para el fondo.'); bad = true; }
-          if (v('monthly') == null) { ui.err(fm, 'monthly', 'Escribe cuánto vas a aportar al mes (puede ser $0).'); bad = true; }
+          if (v('monthly') == null && !fm.auto.checked) { ui.err(fm, 'monthly', 'Escribe cuánto vas a aportar al mes (puede ser $0).'); bad = true; }
           if (!v('from')) { ui.err(fm, 'from', 'Elige el mes en que empiezas a ahorrar.'); bad = true; }
           if (v('to') && v('from') && v('to') < v('from')) { ui.err(fm, 'to', 'El mes final debe ser después del inicial.'); bad = true; }
           if (bad) return ui.focusFirstErr(fm);
@@ -403,7 +412,8 @@
           const touchedMonthly = v('monthly') !== (f.monthly ?? null);
           const planChanged = v('goal') !== (f.goal ?? null) || (v('to') || null) !== (f.to || null) || (!isNew && v('bal') !== Math.max(0, before));
           MM.commit(st => {
-            f.name = v('name'); f.monthly = v('monthly'); f.from = v('from'); f.to = v('to') || null; f.goal = v('goal');
+            f.name = v('name'); f.monthly = v('monthly') || 0; f.from = v('from'); f.to = v('to') || null; f.goal = v('goal');
+            f.auto = fm.auto.checked;
             if (isNew) st.funds.push(f);
             else setBalance(f, v('bal'));
             // si cambió lo ahorrado, la meta o el mes final (y no escribiste otro aporte), se recalcula el aporte
