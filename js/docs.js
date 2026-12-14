@@ -231,13 +231,13 @@
           if (!amount) { ui.err(fm, 'amount', 'Escribe un valor mayor a cero.'); return ui.focusFirstErr(fm); }
           if (!ui.val(fm, 'date')) { ui.err(fm, 'date', 'Elige la fecha.'); return; }
           MM.commit(() => {
-            if (m) { m.amount = amount; m.date = ui.val(fm, 'date'); m.note = ui.val(fm, 'note'); }
+            if (m) { m.amount = amount; m.date = ui.val(fm, 'date'); m.note = ui.val(fm, 'note'); fitOne(MM.state, f); }
             else f.moves.push({ id: U.id(), date: ui.val(fm, 'date'), amount, type, note: ui.val(fm, 'note') || '' });
           });
           h.close(); ui.toast(type === 'in' ? `Aporte de ${U.money(amount)} guardado.` : `Se descontaron ${U.money(amount)}.`);
         };
         const del = h.body.querySelector('[data-x=del]');
-        if (del) del.onclick = () => { h.close(); ui.destroy('Se eliminó el movimiento.', st => { const ff = st.funds.find(z => z.id === f.id); ff.moves = ff.moves.filter(z => z.id !== m.id); }); };
+        if (del) del.onclick = () => { h.close(); ui.destroy('Se eliminó el movimiento.', st => { const ff = st.funds.find(z => z.id === f.id); ff.moves = ff.moves.filter(z => z.id !== m.id); fitOne(st, ff); }); };
       }
     });
   }
@@ -335,19 +335,21 @@
     });
   };
 
-  function fitAll(st) {
-    withGoal(st).forEach(z => {
-      const x = C.fund(st, z);
-      if (x.suggested == null) return;
-      const old = z.monthly || 0, nv = x.missing > 0 ? x.suggested : 0;
-      z.monthly = nv;
-      // reparte el nuevo aporte entre las partes (ej. aceite y otros) en la misma proporción
-      if (z.parts && z.parts.length && old > 0) {
-        let used = 0;
-        z.parts.forEach((p, i) => { p.monthly = i === z.parts.length - 1 ? nv - used : Math.round(p.monthly * nv / old / 50) * 50; used += p.monthly; });
-      }
-    });
+  // Recalcula el aporte mensual de un fondo para llegar a su meta en el mes final.
+  function fitOne(st, z) {
+    if (!z.goal || !z.to || U.ym(U.today()) > z.to) return;
+    const x = C.fund(st, z);
+    if (x.suggested == null) return;
+    const old = z.monthly || 0, nv = x.missing > 0 ? x.suggested : 0;
+    z.monthly = nv;
+    // reparte el nuevo aporte entre las partes (ej. aceite y otros) en la misma proporción
+    if (z.parts && z.parts.length && old > 0) {
+      let used = 0;
+      z.parts.forEach((p, i) => { p.monthly = i === z.parts.length - 1 ? nv - used : Math.round(p.monthly * nv / old / 50) * 50; used += p.monthly; });
+    }
   }
+  MM.fitFund = fitOne;
+  function fitAll(st) { withGoal(st).forEach(z => fitOne(st, z)); }
   MM.actions['fund-fitall'] = () => {
     const snap = JSON.stringify(MM.state);
     MM.commit(st => fitAll(st));
@@ -397,14 +399,20 @@
           if (!isNew && v('bal') == null) { ui.err(fm, 'bal', 'Escribe cuánto hay ahorrado (puede ser $0).'); return ui.focusFirstErr(fm); }
           const snap = JSON.stringify(MM.state);
           const before = C.balance(f);
+          const oldMonthly = f.monthly;
+          const touchedMonthly = v('monthly') !== (f.monthly ?? null);
+          const planChanged = v('goal') !== (f.goal ?? null) || (v('to') || null) !== (f.to || null) || (!isNew && v('bal') !== Math.max(0, before));
           MM.commit(st => {
             f.name = v('name'); f.monthly = v('monthly'); f.from = v('from'); f.to = v('to') || null; f.goal = v('goal');
             if (isNew) st.funds.push(f);
             else setBalance(f, v('bal'));
+            // si cambió lo ahorrado, la meta o el mes final (y no escribiste otro aporte), se recalcula el aporte
+            if (planChanged && !touchedMonthly) fitOne(st, f);
           });
           h.close();
           const after = C.balance(f);
-          ui.toast(after !== before ? `Fondo guardado. Ahorrado: ${U.money(after)}.` : 'Fondo guardado.', after !== before ? { undo: () => { MM.state = JSON.parse(snap); MM.save(); MM.render(); } } : {});
+          const mo = f.monthly !== oldMonthly;
+          ui.toast(`Fondo guardado.${after !== before ? ` Ahorrado: ${U.money(after)}.` : ''}${!isNew && mo ? ` Aporte: ${U.money(f.monthly)} al mes.` : ''}`, !isNew ? { undo: () => { MM.state = JSON.parse(snap); MM.save(); MM.render(); } } : {});
         };
         const del = h.body.querySelector('[data-x=del]');
         if (del) del.onclick = async () => {
